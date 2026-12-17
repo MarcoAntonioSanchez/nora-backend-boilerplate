@@ -13,7 +13,7 @@ const individualPasswordHash = await argon2.hash(individualPassword);
 
 Object.assign(process.env, {
   NODE_ENV: 'test',
-  DB_SERVER: 'localhost',
+  DB_HOST: 'localhost',
   DB_NAME: 'NORA_Test',
   DB_USER: 'nora_test',
   DB_PASSWORD: 'test-only-password',
@@ -35,25 +35,18 @@ const app = Fastify({
 
 // Provide a mock database for individual account authentication.
 const mockDatabase = {
-  request() {
+  async query() {
     return {
-      input() {
-        return this;
-      },
-      async query() {
-        return {
-          recordset: [
-            {
-              id: 1,
-              username: 'raven.admin',
-              displayName: 'Raven',
-              passwordHash: individualPasswordHash,
-              role: 'admin',
-              isActive: true,
-            },
-          ],
-        };
-      },
+      rows: [
+        {
+          id: 1,
+          username: 'raven.admin',
+          displayName: 'Raven',
+          passwordHash: individualPasswordHash,
+          role: 'admin',
+          isActive: true,
+        },
+      ],
     };
   },
 };

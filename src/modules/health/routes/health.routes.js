@@ -12,7 +12,7 @@ export default async function healthRoutes(app) {
       schema: {
         tags: ['Health'],
         summary: 'Check application health.',
-        description: 'Checks the application and SQL Server database availability.',
+        description: 'Checks the application and PostgreSQL database availability.',
         response: {
           200: {
             description: 'Application and database are available.',

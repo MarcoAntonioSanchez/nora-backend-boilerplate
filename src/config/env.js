@@ -10,14 +10,14 @@ const portValue = process.env.PORT ?? '3000';
 const port = Number(portValue);
 
 // Database environment variables.
-const dbServer = process.env.DB_SERVER;
-const dbPortValue = process.env.DB_PORT ?? '1433';
+const dbHost = process.env.DB_HOST;
+const dbPortValue = process.env.DB_PORT ?? '5432';
 const dbPort = Number(dbPortValue);
 const dbName = process.env.DB_NAME;
 const dbUser = process.env.DB_USER;
 const dbPassword = process.env.DB_PASSWORD;
-const dbEncryptValue = process.env.DB_ENCRYPT ?? 'true';
-const dbTrustServerCertificateValue = process.env.DB_TRUST_SERVER_CERTIFICATE ?? 'false';
+const dbSslValue = process.env.DB_SSL ?? 'true';
+const dbSslCaValue = process.env.DB_SSL_CA ?? '';
 
 // Authentication environment variables.
 const authUsername = process.env.AUTH_USERNAME;
@@ -46,7 +46,7 @@ if (!/^\d+$/.test(portValue) || !Number.isInteger(port) || port < 1 || port > 65
 
 // Validate database connection settings.
 for (const [name, value] of Object.entries({
-  DB_SERVER: dbServer,
+  DB_HOST: dbHost,
   DB_NAME: dbName,
   DB_USER: dbUser,
   DB_PASSWORD: dbPassword,
@@ -113,7 +113,7 @@ for (const origin of corsOrigins) {
   }
 }
 
-// Validate database TLS boolean settings.
+// Validate database TLS settings.
 function parseBoolean(name, value) {
   if (value !== 'true' && value !== 'false') {
     throw new Error(`${name} must be either "true" or "false".`);
@@ -122,21 +122,18 @@ function parseBoolean(name, value) {
   return value === 'true';
 }
 
-const dbEncrypt = parseBoolean('DB_ENCRYPT', dbEncryptValue);
-const dbTrustServerCertificate = parseBoolean(
-  'DB_TRUST_SERVER_CERTIFICATE',
-  dbTrustServerCertificateValue,
-);
+const dbSsl = parseBoolean('DB_SSL', dbSslValue);
+
+// Accept the CA certificate as multiline PEM or as a single line with escaped line breaks.
+const dbSslCa = dbSslCaValue.replaceAll('\\n', '\n').trim() || undefined;
+
+if (dbSslCa && !dbSslCa.startsWith('-----BEGIN CERTIFICATE-----')) {
+  throw new Error('DB_SSL_CA must be a PEM certificate.');
+}
 
 // Enforce secure database TLS configuration in production.
-if (nodeEnv === 'production') {
-  if (!dbEncrypt) {
-    throw new Error('DB_ENCRYPT must be true in production.');
-  }
-
-  if (dbTrustServerCertificate) {
-    throw new Error('DB_TRUST_SERVER_CERTIFICATE must be false in production.');
-  }
+if (nodeEnv === 'production' && !dbSsl) {
+  throw new Error('DB_SSL must be true in production.');
 }
 
 /**
@@ -147,14 +144,14 @@ export const env = Object.freeze({
   host,
   port,
   database: Object.freeze({
-    server: dbServer,
+    host: dbHost,
     port: dbPort,
     name: dbName,
     user: dbUser,
     password: dbPassword,
-    options: Object.freeze({
-      encrypt: dbEncrypt,
-      trustServerCertificate: dbTrustServerCertificate,
+    ssl: Object.freeze({
+      enabled: dbSsl,
+      ca: dbSslCa,
     }),
   }),
   auth: Object.freeze({

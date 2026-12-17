@@ -1,3 +1,5 @@
+import { DEFAULT_ROLE, USER_ROLES } from './users.roles.js';
+
 /**
  * User management request validation schemas.
  */
@@ -8,15 +10,23 @@
 export const createUserSchema = {
   tags: ['Users'],
   summary: 'Create a user.',
-  description: 'Creates a user record in Microsoft SQL Server. Requires a valid JWT.',
+  description:
+    'Creates a project account that can sign in. Requires an admin or the technical account. Only the technical account can create administrators.',
 
   security: [{ bearerAuth: [] }],
 
   body: {
     type: 'object',
     additionalProperties: false,
-    required: ['name', 'email'],
+    required: ['username', 'name', 'email', 'password'],
     properties: {
+      username: {
+        type: 'string',
+        description: 'Stored in lowercase.',
+        pattern: '^[A-Za-z0-9._-]+$',
+        minLength: 3,
+        maxLength: 100,
+      },
       name: {
         type: 'string',
         minLength: 2,
@@ -26,6 +36,16 @@ export const createUserSchema = {
         type: 'string',
         format: 'email',
         maxLength: 254,
+      },
+      password: {
+        type: 'string',
+        minLength: 12,
+        maxLength: 128,
+      },
+      role: {
+        type: 'string',
+        enum: USER_ROLES,
+        default: DEFAULT_ROLE,
       },
     },
   },
@@ -43,11 +63,13 @@ export const createUserSchema = {
           type: 'object',
           properties: {
             id: { type: 'integer', example: 1 },
+            username: { type: 'string', example: 'john.doe' },
             name: { type: 'string', example: 'John Doe' },
             email: { type: 'string', format: 'email', example: 'john@example.com' },
+            role: { type: 'string', enum: USER_ROLES, example: DEFAULT_ROLE },
             created_at: { type: 'string', format: 'date-time' },
           },
-          required: ['id', 'name', 'email', 'created_at'],
+          required: ['id', 'username', 'name', 'email', 'role', 'created_at'],
         },
       },
       required: ['message', 'data'],
@@ -75,8 +97,19 @@ export const createUserSchema = {
       required: ['statusCode', 'error', 'message'],
     },
 
+    403: {
+      description: 'The account is not allowed to create this user.',
+      type: 'object',
+      properties: {
+        statusCode: { type: 'integer', example: 403 },
+        error: { type: 'string', example: 'Forbidden' },
+        message: { type: 'string' },
+      },
+      required: ['statusCode', 'error', 'message'],
+    },
+
     409: {
-      description: 'A user with this email already exists.',
+      description: 'The username or email already exists.',
       type: 'object',
       properties: {
         statusCode: { type: 'integer', example: 409 },

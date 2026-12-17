@@ -7,7 +7,7 @@ import test from 'node:test';
  *
  * The test environment uses dummy credentials. No real secrets are exposed.
  *
- * @param {{ encrypt: string, trustServerCertificate: string }} tls
+ * @param {{ ssl: string, ca?: string }} tls
  * @param {string} [corsOrigins]
  */
 function loadProductionEnvironment(tls, corsOrigins = 'https://example.com') {
@@ -23,14 +23,14 @@ function loadProductionEnvironment(tls, corsOrigins = 'https://example.com') {
         HOST: '127.0.0.1',
         PORT: '3000',
 
-        DB_SERVER: 'localhost',
-        DB_PORT: '1433',
+        DB_HOST: 'localhost',
+        DB_PORT: '5432',
         DB_NAME: 'NORA_Test',
         DB_USER: 'nora_test',
         DB_PASSWORD: 'test-password',
 
-        DB_ENCRYPT: tls.encrypt,
-        DB_TRUST_SERVER_CERTIFICATE: tls.trustServerCertificate,
+        DB_SSL: tls.ssl,
+        DB_SSL_CA: tls.ca ?? '',
 
         AUTH_USERNAME: 'test-user',
         AUTH_PASSWORD_HASH: '$argon2id$test',
@@ -44,42 +44,36 @@ function loadProductionEnvironment(tls, corsOrigins = 'https://example.com') {
 }
 
 test('allows secure database TLS configuration in production', () => {
-  const result = loadProductionEnvironment({
-    encrypt: 'true',
-    trustServerCertificate: 'false',
-  });
+  const result = loadProductionEnvironment({ ssl: 'true' });
 
   assert.equal(result.status, 0, result.stderr);
 });
 
 test('rejects disabled database encryption in production', () => {
-  const result = loadProductionEnvironment({
-    encrypt: 'false',
-    trustServerCertificate: 'false',
-  });
+  const result = loadProductionEnvironment({ ssl: 'false' });
 
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /DB_ENCRYPT must be true in production/);
+  assert.match(result.stderr, /DB_SSL must be true in production/);
 });
 
-test('rejects trusted server certificates in production', () => {
+test('accepts a PEM certificate authority with escaped line breaks', () => {
   const result = loadProductionEnvironment({
-    encrypt: 'true',
-    trustServerCertificate: 'true',
+    ssl: 'true',
+    ca: '-----BEGIN CERTIFICATE-----\\ntest\\n-----END CERTIFICATE-----',
   });
 
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('rejects a certificate authority that is not PEM', () => {
+  const result = loadProductionEnvironment({ ssl: 'true', ca: '/etc/ssl/ca.pem' });
+
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /DB_TRUST_SERVER_CERTIFICATE must be false in production/);
+  assert.match(result.stderr, /DB_SSL_CA must be a PEM certificate/);
 });
 
 test('rejects HTTP CORS origins in production', () => {
-  const result = loadProductionEnvironment(
-    {
-      encrypt: 'true',
-      trustServerCertificate: 'false',
-    },
-    'http://example.com',
-  );
+  const result = loadProductionEnvironment({ ssl: 'true' }, 'http://example.com');
 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /CORS origin must use HTTPS in production/);

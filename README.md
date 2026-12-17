@@ -1,6 +1,6 @@
 # NORA Backend Boilerplate
 
-Node.js and Fastify based. Think of it as a reusable boilerplate for scalable, modular REST API projects powered by Microsoft SQL Server.
+Node.js and Fastify based. Think of it as a reusable boilerplate for scalable, modular REST API projects powered by PostgreSQL.
 
 ## Overview
 
@@ -8,24 +8,24 @@ NORA is a reusable backend boilerplate designed to provide a consistent foundati
 
 The project uses a Modular Monolith architecture, with a clear separation of responsibilities between routes, controllers, services, and repositories.
 
-Its primary database engine is Microsoft SQL Server, accessed through a dedicated connection pool and parameterized T-SQL queries.
+Its primary database engine is PostgreSQL, accessed through a dedicated connection pool and parameterized SQL queries.
 
 NORA is designed to serve as the backend layer for frontend applications such as VTAV, keeping database access isolated from the client.
 
 ## Technology Stack
 
-| Technology           | Purpose                            |
-| -------------------- | ---------------------------------- |
-| Node.js LTS          | JavaScript runtime                 |
-| Fastify 5            | HTTP server and REST API framework |
-| JavaScript + JSDoc   | Application development            |
-| pnpm                 | Package management                 |
-| Microsoft SQL Server | Relational database                |
-| mssql (Tedious)      | SQL Server connectivity            |
-| JSON Schema          | Request validation                 |
-| Pino                 | Structured logging                 |
-| Swagger / OpenAPI    | API documentation                  |
-| Node.js Test Runner  | Automated testing                  |
+| Technology          | Purpose                            |
+| ------------------- | ---------------------------------- |
+| Node.js LTS         | JavaScript runtime                 |
+| Fastify 5           | HTTP server and REST API framework |
+| JavaScript + JSDoc  | Application development            |
+| pnpm                | Package management                 |
+| PostgreSQL          | Relational database                |
+| pg (node-postgres)  | PostgreSQL connectivity            |
+| JSON Schema         | Request validation                 |
+| Pino                | Structured logging                 |
+| Swagger / OpenAPI   | API documentation                  |
+| Node.js Test Runner | Automated testing                  |
 
 ## Requirements
 
@@ -34,7 +34,7 @@ Before getting started, make sure you have installed:
 - Node.js LTS
 - pnpm
 - Git
-- Access to a Microsoft SQL Server instance (required for database-related stages)
+- Access to a PostgreSQL instance (required for database-related stages)
 
 ## Installation
 
@@ -87,17 +87,17 @@ Copy `.env.example` to `.env` and configure the required values before starting 
 | HOST     | 0.0.0.0     | Network interface used by the HTTP server                |
 | PORT     | 3000        | HTTP server port                                         |
 
-### Microsoft SQL Server
+### PostgreSQL
 
-| Variable                    | Default  | Description                                                                                                                   |
-| --------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| DB_SERVER                   | Required | SQL Server hostname or IP address                                                                                             |
-| DB_PORT                     | 1433     | SQL Server TCP port                                                                                                           |
-| DB_NAME                     | Required | Database name                                                                                                                 |
-| DB_USER                     | Required | Database username                                                                                                             |
-| DB_PASSWORD                 | Required | Database password                                                                                                             |
-| DB_ENCRYPT                  | true     | Enables encrypted database connections                                                                                        |
-| DB_TRUST_SERVER_CERTIFICATE | false    | Allows trusting the SQL Server certificate without validation. Use `true` only in development with a self-signed certificate. |
+| Variable    | Default  | Description                                                                                                                               |
+| ----------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| DB_HOST     | Required | PostgreSQL hostname or IP address                                                                                                         |
+| DB_PORT     | 5432     | PostgreSQL TCP port                                                                                                                       |
+| DB_NAME     | Required | Database name                                                                                                                             |
+| DB_USER     | Required | Database username                                                                                                                         |
+| DB_PASSWORD | Required | Database password                                                                                                                         |
+| DB_SSL      | true     | Enables TLS with certificate validation. Use `false` only in local development.                                                           |
+| DB_SSL_CA   | Empty    | PEM certificate of the CA that signed the server certificate. Required when it is not publicly trusted. Accepts multiline values or `\n`. |
 
 ### Authentication
 
@@ -119,9 +119,47 @@ The application validates these values during startup and rejects invalid config
 Production requirements:
 
 - `CORS_ORIGINS` must contain explicitly configured HTTPS origins.
-- `DB_ENCRYPT` must be `true`.
-- `DB_TRUST_SERVER_CERTIFICATE` must be `false`.
+- `DB_SSL` must be `true`. The server certificate is always validated.
 - Application credentials and secrets must never be committed to the repository.
+
+## Database Setup
+
+Each project uses its own PostgreSQL database and two database roles:
+
+- An owner role, which creates the database objects and applies migrations.
+- `nora_app`, the role NORA connects with, limited to the permissions granted by the migrations.
+
+For local development, start PostgreSQL with Docker:
+
+```bash
+docker run -d --name nora-postgres -e POSTGRES_PASSWORD=<owner-password> -p 127.0.0.1:5432:5432 postgres:17
+docker exec nora-postgres psql -U postgres -c "CREATE ROLE nora_app LOGIN PASSWORD '<app-password>'"
+docker exec nora-postgres psql -U postgres -c "CREATE DATABASE nora_dev"
+```
+
+Apply the migrations in numeric order. They are safe to execute multiple times:
+
+```bash
+cat database/migrations/*.sql | docker exec -i nora-postgres psql -U postgres -d nora_dev -v ON_ERROR_STOP=1
+```
+
+Set `DB_PASSWORD` to `<app-password>` in `.env`.
+
+### Tables
+
+| Table   | Purpose                                                                                                  |
+| ------- | -------------------------------------------------------------------------------------------------------- |
+| `users` | Project accounts that can sign in: username, name, email, Argon2id password hash, role and active status |
+
+Each project adds its own tables with new numbered migrations, and grants `nora_app` only the permissions they need. Never edit a migration that has already been applied.
+
+### Integration Tests
+
+`pnpm test` skips the PostgreSQL integration tests unless `TEST_DATABASE_URL` is configured with an administrator role of a disposable server. The tests create their own database and login role and remove them when they finish:
+
+```bash
+TEST_DATABASE_URL=postgres://postgres:<owner-password>@localhost:5432/postgres pnpm test
+```
 
 ## Available Scripts
 
@@ -150,11 +188,11 @@ Swagger UI and the OpenAPI JSON endpoint are disabled in production.
 
 The API currently exposes the following endpoints:
 
-| Method | Endpoint      | Authentication | Description                                          |
-| ------ | ------------- | -------------- | ---------------------------------------------------- |
-| GET    | `/health`     | Public         | Checks application and database availability         |
-| POST   | `/auth/login` | Public         | Authenticates the technical account and issues a JWT |
-| POST   | `/users`      | Bearer JWT     | Creates a user record                                |
+| Method | Endpoint      | Authentication | Description                                            |
+| ------ | ------------- | -------------- | ------------------------------------------------------ |
+| GET    | `/health`     | Public         | Checks application and database availability           |
+| POST   | `/auth/login` | Public         | Authenticates an account and issues a JWT              |
+| POST   | `/users`      | Bearer JWT     | Creates a project account (admin or technical account) |
 
 ## Architecture
 
@@ -178,7 +216,7 @@ Services
 Repositories
     |
     v
-Microsoft SQL Server
+PostgreSQL
 ```
 
 Each layer has a specific responsibility:
@@ -198,7 +236,7 @@ This separation allows the application to be tested independently from the serve
 
 ## Development Roadmap
 
-NORA development is organized into seven incremental stages.
+NORA development is organized into incremental stages.
 
 Each completed stage receives its own patch release, preserving the project's implementation history.
 
@@ -211,6 +249,7 @@ Each completed stage receives its own patch release, preserving the project's im
 | 05    | Security         | v0.0.5  | CORS, rate limiting, secure SQL queries, HTTPS deployment considerations and database permissions                |
 | 06    | Integration      | v0.0.6  | SQL Server integration, user creation endpoint, API testing, least-privilege permissions and database validation |
 | 07    | Release          | v0.0.7  | Automated tests, documentation, Swagger/OpenAPI, Windows Server deployment and Cloudflare Tunnel                 |
+| 08    | PostgreSQL       | v0.0.8  | Migration from SQL Server to PostgreSQL, single users table with admin and user roles, and integration tests     |
 
 ### Versioning Strategy
 
@@ -221,22 +260,60 @@ Each completed stage receives its own patch release, preserving the project's im
 
 ## Authentication Strategy
 
-The initial authentication model uses a technical user intended for controlled application integrations and demonstrations.
+NORA validates credentials and issues JWT access tokens. Protected endpoints require a valid token.
 
-NORA will validate credentials and issue JWT access tokens. Protected endpoints will require a valid token.
+There are two account types:
 
-The architecture will remain prepared for future individual user authentication.
+- **Technical account:** configured with `AUTH_USERNAME` and `AUTH_PASSWORD_HASH`. It has no role and creates the first administrator of each project.
+- **Individual accounts:** stored in the `users` table, each with one role.
+
+| Account           | Create `user` accounts | Create `admin` accounts |
+| ----------------- | ---------------------- | ----------------------- |
+| Technical account | Yes                    | Yes                     |
+| `admin`           | Yes                    | No                      |
+| `user`            | No                     | No                      |
+
+`user` is the default role: a general-purpose role that each project customizes.
+
+### Creating Accounts
+
+Sign in with the technical account and use its token to create the first administrator:
+
+```bash
+curl -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"<technical-username>","password":"<technical-password>"}'
+
+curl -X POST http://localhost:3000/users \
+  -H "Authorization: Bearer <access-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"project.admin","name":"Project Admin","email":"admin@example.com","password":"<initial-password>","role":"admin"}'
+```
+
+The administrator then signs in and creates the project users with the same endpoint. When `role` is omitted, the account receives `user`. Passwords must contain between 12 and 128 characters.
+
+### Adding Project Roles
+
+1. Add the role to `USER_ROLES` in `src/modules/users/users.roles.js`.
+2. Create a new migration that updates the database constraint:
+
+   ```sql
+   ALTER TABLE users DROP CONSTRAINT IF EXISTS ck_users_role;
+   ALTER TABLE users ADD CONSTRAINT ck_users_role CHECK (role IN ('admin', 'user', 'editor'));
+   ```
+
+3. Allow the role in each route that requires it: `app.authorize({ roles: ['admin', 'editor'] })`.
 
 Client applications must not expose permanent credentials or secrets in browser-side JavaScript.
 
 ## Security and Infrastructure
 
-The initial production environment is designed around Windows Server.
+The target production environment is Ubuntu Server with Coolify. `v0.0.7` is the last release for Windows Server and Microsoft SQL Server.
 
 ### Infrastructure
 
-- Node.js runs natively on Windows Server.
-- Microsoft SQL Server remains isolated from public Internet access.
+- NORA runs as a container without a public domain.
+- PostgreSQL remains isolated from public Internet access.
 - NORA is the application layer responsible for database communication.
 - Cloudflare Tunnel provides the external publication path for the API.
 - HTTPS is used for external communication.
@@ -255,12 +332,12 @@ The initial production environment is designed around Windows Server.
 
 ### Database Security
 
-- SQL Server connections use encrypted communication.
+- PostgreSQL connections use encrypted communication.
 - Production requires certificate validation.
-- Production database connections must use `DB_ENCRYPT=true` and `DB_TRUST_SERVER_CERTIFICATE=false`.
+- Production database connections must use `DB_SSL=true`, with `DB_SSL_CA` when the CA is not publicly trusted.
 - SQL operations must use parameterized queries.
 - Database accounts must follow the principle of least privilege.
-- SQL Server must not be exposed directly to the public Internet.
+- PostgreSQL must not be exposed directly to the public Internet.
 
 ### Reverse Proxy Considerations
 
@@ -272,9 +349,9 @@ The production proxy configuration will be finalized during deployment.
 
 ## Project Status
 
-**Current milestone:** Stage 07 - Release
+**Current milestone:** Stage 08 - PostgreSQL
 
-**Target version:** `v0.0.7`
+**Target version:** `v0.0.8`
 
 **Functional release:** `v0.1.0`
 
@@ -286,19 +363,21 @@ Completed milestones:
 - Stage 04 - Authentication (`v0.0.4`)
 - Stage 05 - Security (`v0.0.5`)
 - Stage 06 - Integration (`v0.0.6`)
+- Stage 07 - Release (`v0.0.7`)
 
 Current implementation:
 
 - Modular Monolith architecture using Fastify.
-- Microsoft SQL Server connection pool.
-- Technical account authentication using Argon2id.
+- PostgreSQL connection pool.
+- Technical and individual account authentication using Argon2id.
 - JWT access token generation and verification.
-- Protected user creation endpoint with SQL Server persistence.
-- Duplicate email detection and conflict handling.
+- Individual user accounts with `admin` and `user` roles.
+- Protected user creation endpoint with PostgreSQL persistence.
+- Duplicate username and email detection and conflict handling.
 - Explicit CORS origin configuration.
 - Global and authentication-specific rate limiting.
 - Production database TLS enforcement.
-- SQL Server least-privilege permissions.
+- PostgreSQL least-privilege permissions.
 - Centralized HTTP error handling.
 - OpenAPI 3.0.3 documentation and Swagger UI.
 - Documented request and response schemas for all implemented endpoints.
@@ -307,8 +386,8 @@ Current implementation:
 Pending release work:
 
 - Complete README and deployment documentation.
-- Prepare and validate Windows Server deployment.
+- Prepare the container image and validate the Coolify deployment.
 - Configure Cloudflare Tunnel.
 - Finalize trusted proxy configuration.
 - Perform production environment validation.
-- Complete release checks before publishing `v0.0.7` and preparing `v0.1.0`.
+- Complete release checks before preparing `v0.1.0`.

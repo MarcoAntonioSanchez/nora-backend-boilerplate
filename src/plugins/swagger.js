@@ -13,7 +13,7 @@ async function swaggerPlugin(app) {
       openapi: '3.0.3',
       info: {
         title: 'NORA Backend API',
-        description: 'Modular REST API powered by Node.js, Fastify and Microsoft SQL Server.',
+        description: 'Modular REST API powered by Node.js, Fastify and PostgreSQL.',
         version: '0.1.0',
       },
       tags: [
