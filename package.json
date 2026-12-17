@@ -1,6 +1,6 @@
 {
   "name": "nora-backend-boilerplate",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "author": "Marco Antonio Sánchez Pérez (Raven D. Milosh)",
   "description": "Node.js and Fastify based. Think of it as a reusable boilerplate for scalable, modular REST API projects powered by PostgreSQL",
   "scripts": {
