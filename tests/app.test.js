@@ -56,8 +56,10 @@ function getSwaggerRouteStatus(nodeEnv) {
 
 /**
  * Checks client IP resolution with trusted and untrusted proxies.
+ *
+ * @param {string} [trustProxy] TRUST_PROXY value. Uses the default when omitted.
  */
-function getProxyAddressResults() {
+function getProxyAddressResults(trustProxy) {
   const script = `
     import { buildApp } from './src/app.js';
 
@@ -90,11 +92,21 @@ function getProxyAddressResults() {
         },
       });
 
+      const privateProxy = await app.inject({
+        method: 'GET',
+        url: '/__test/client-ip',
+        remoteAddress: '10.0.1.7',
+        headers: {
+          'x-forwarded-for': '198.51.100.25',
+        },
+      });
+
       console.log(
         'NORA_PROXY_TEST_RESULT=' +
         JSON.stringify({
           trustedProxy: trustedProxy.json().ip,
           untrustedProxy: untrustedProxy.json().ip,
+          privateProxy: privateProxy.json().ip,
         }),
       );
     } finally {
@@ -119,6 +131,7 @@ function getProxyAddressResults() {
       JWT_SECRET: 'test-secret-with-at-least-32-characters',
       JWT_EXPIRES_IN: '15m',
       CORS_ORIGINS: 'http://localhost:4321',
+      ...(trustProxy && { TRUST_PROXY: trustProxy }),
     },
   });
 
@@ -149,5 +162,13 @@ test('Fastify trusts only the configured local proxy', () => {
   const result = getProxyAddressResults();
 
   assert.equal(result.trustedProxy, '198.51.100.25');
+  assert.equal(result.untrustedProxy, '192.0.2.10');
+  assert.equal(result.privateProxy, '10.0.1.7');
+});
+
+test('Fastify trusts the proxy ranges configured with TRUST_PROXY', () => {
+  const result = getProxyAddressResults('127.0.0.1, 10.0.0.0/8');
+
+  assert.equal(result.privateProxy, '198.51.100.25');
   assert.equal(result.untrustedProxy, '192.0.2.10');
 });

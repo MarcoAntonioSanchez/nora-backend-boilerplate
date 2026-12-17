@@ -9,8 +9,9 @@ import test from 'node:test';
  *
  * @param {{ ssl: string, ca?: string }} tls
  * @param {string} [corsOrigins]
+ * @param {Record<string, string>} [extraEnv]
  */
-function loadProductionEnvironment(tls, corsOrigins = 'https://example.com') {
+function loadProductionEnvironment(tls, corsOrigins = 'https://example.com', extraEnv = {}) {
   return spawnSync(
     process.execPath,
     ['--input-type=module', '-e', "import('./src/config/env.js')"],
@@ -38,6 +39,7 @@ function loadProductionEnvironment(tls, corsOrigins = 'https://example.com') {
         JWT_EXPIRES_IN: '15m',
 
         CORS_ORIGINS: corsOrigins,
+        ...extraEnv,
       },
     },
   );
@@ -77,4 +79,19 @@ test('rejects HTTP CORS origins in production', () => {
 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /CORS origin must use HTTPS in production/);
+});
+
+test('allows an empty CORS configuration in production', () => {
+  const result = loadProductionEnvironment({ ssl: 'true' }, '');
+
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('rejects trusting every address as a proxy', () => {
+  for (const trustProxy of ['0.0.0.0/0', '127.0.0.1,::/0', '']) {
+    const result = loadProductionEnvironment({ ssl: 'true' }, '', { TRUST_PROXY: trustProxy });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /TRUST_PROXY must be/);
+  }
 });

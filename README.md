@@ -81,11 +81,12 @@ Copy `.env.example` to `.env` and configure the required values before starting 
 
 ### Application
 
-| Variable | Default     | Description                                              |
-| -------- | ----------- | -------------------------------------------------------- |
-| NODE_ENV | development | Application environment: development, production or test |
-| HOST     | 0.0.0.0     | Network interface used by the HTTP server                |
-| PORT     | 3000        | HTTP server port                                         |
+| Variable    | Default     | Description                                                                                        |
+| ----------- | ----------- | -------------------------------------------------------------------------------------------------- |
+| NODE_ENV    | development | Application environment: development, production or test                                           |
+| HOST        | 0.0.0.0     | Network interface used by the HTTP server                                                          |
+| PORT        | 3000        | HTTP server port                                                                                   |
+| TRUST_PROXY | 127.0.0.1   | Comma-separated addresses or CIDR ranges of the proxies and BFFs allowed to send `X-Forwarded-For` |
 
 ### PostgreSQL
 
@@ -110,6 +111,8 @@ Copy `.env.example` to `.env` and configure the required values before starting 
 
 ### CORS
 
+CORS only matters when a browser calls NORA directly. Behind a BFF such as VTAV, leave `CORS_ORIGINS` empty.
+
 | Variable     | Default                              | Description                                      |
 | ------------ | ------------------------------------ | ------------------------------------------------ |
 | CORS_ORIGINS | http://localhost:4321 in development | Comma-separated list of allowed frontend origins |
@@ -118,7 +121,7 @@ The application validates these values during startup and rejects invalid config
 
 Production requirements:
 
-- `CORS_ORIGINS` must contain explicitly configured HTTPS origins.
+- `CORS_ORIGINS` can be empty. Any configured origin must use HTTPS.
 - `DB_SSL` must be `true`. The server certificate is always validated.
 - Application credentials and secrets must never be committed to the repository.
 
@@ -250,6 +253,7 @@ Each completed stage receives its own patch release, preserving the project's im
 | 06    | Integration      | v0.0.6  | SQL Server integration, user creation endpoint, API testing, least-privilege permissions and database validation |
 | 07    | Release          | v0.0.7  | Automated tests, documentation, Swagger/OpenAPI, Windows Server deployment and Cloudflare Tunnel                 |
 | 08    | PostgreSQL       | v0.0.8  | Migration from SQL Server to PostgreSQL, single users table with admin and user roles, and integration tests     |
+| 09    | Container        | v0.0.9  | Container image, configurable trusted proxies, optional CORS, graceful shutdown and dependency updates           |
 
 ### Versioning Strategy
 
@@ -324,7 +328,7 @@ The target production environment is Ubuntu Server with Coolify. `v0.0.7` is the
 - CORS allows only explicitly configured frontend origins.
 - Production CORS origins must use HTTPS.
 - CORS does not provide authentication or prevent direct HTTP requests from external tools.
-- Global rate limiting restricts clients to 100 requests per 15-minute window.
+- Global rate limiting restricts clients to 100 requests per 15-minute window, except `/health`.
 - Authentication endpoints restrict login attempts to 5 requests per 15-minute window.
 - JWT protects endpoints that require authentication.
 - Argon2id is used for password verification.
@@ -341,17 +345,28 @@ The target production environment is Ubuntu Server with Coolify. `v0.0.7` is the
 
 ### Reverse Proxy Considerations
 
-When deploying behind Cloudflare Tunnel, Fastify proxy trust settings must be explicitly configured according to the trusted proxy connection.
+NORA identifies each client by its IP address to apply rate limits. Behind a BFF, every request arrives from the BFF's address, so NORA reads the user IP from `X-Forwarded-For`, but only when the sender is listed in `TRUST_PROXY`.
 
-Unrestricted proxy trust must not be enabled because client IP identification affects rate limiting and request metadata.
+On a container platform, set `TRUST_PROXY` to the range of the internal network (for example, `10.0.1.0/24`), because container addresses change on every deployment. Any container on that network can then report a client IP, so never publish NORA's port. NORA rejects ranges that cover every address.
 
-The production proxy configuration will be finalized during deployment.
+### Container Image
+
+The `Dockerfile` runs NORA as a non-root user on port 3000, with a health check on `/health`:
+
+```bash
+docker build -t nora .
+docker run --env-file .env nora
+```
+
+Apply the migrations with the owner role before starting a new version. On `SIGTERM`, NORA finishes the active requests and closes the database pool.
+
+`AUTH_PASSWORD_HASH` contains `$` characters: configure it as a literal value on platforms that interpolate variables, and without quotes in files read by `docker run --env-file`.
 
 ## Project Status
 
-**Current milestone:** Stage 08 - PostgreSQL
+**Current milestone:** Stage 09 - Container
 
-**Target version:** `v0.0.8`
+**Target version:** `v0.0.9`
 
 **Functional release:** `v0.1.0`
 
@@ -364,6 +379,7 @@ Completed milestones:
 - Stage 05 - Security (`v0.0.5`)
 - Stage 06 - Integration (`v0.0.6`)
 - Stage 07 - Release (`v0.0.7`)
+- Stage 08 - PostgreSQL (`v0.0.8`)
 
 Current implementation:
 
@@ -379,6 +395,7 @@ Current implementation:
 - Production database TLS enforcement.
 - PostgreSQL least-privilege permissions.
 - Centralized HTTP error handling.
+- Container image with health check and graceful shutdown.
 - OpenAPI 3.0.3 documentation and Swagger UI.
 - Documented request and response schemas for all implemented endpoints.
 - Automated test suite covering configuration, authentication, users, CORS and rate limiting.
@@ -386,8 +403,7 @@ Current implementation:
 Pending release work:
 
 - Complete README and deployment documentation.
-- Prepare the container image and validate the Coolify deployment.
+- Validate the Coolify deployment.
 - Configure Cloudflare Tunnel.
-- Finalize trusted proxy configuration.
 - Perform production environment validation.
 - Complete release checks before preparing `v0.1.0`.
