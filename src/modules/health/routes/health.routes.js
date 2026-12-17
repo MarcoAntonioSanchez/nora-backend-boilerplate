@@ -9,6 +9,8 @@ export default async function healthRoutes(app) {
   app.get(
     '/health',
     {
+      // Frequent platform health checks must not consume the client limit.
+      config: { rateLimit: false },
       schema: {
         tags: ['Health'],
         summary: 'Check application health.',

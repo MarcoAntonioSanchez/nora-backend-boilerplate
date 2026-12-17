@@ -8,6 +8,7 @@ const nodeEnv = process.env.NODE_ENV ?? 'development';
 const host = process.env.HOST ?? '0.0.0.0';
 const portValue = process.env.PORT ?? '3000';
 const port = Number(portValue);
+const trustProxyValue = process.env.TRUST_PROXY ?? '127.0.0.1';
 
 // Database environment variables.
 const dbHost = process.env.DB_HOST;
@@ -42,6 +43,13 @@ if (typeof host !== 'string' || host.trim().length === 0) {
 // Validate PORT.
 if (!/^\d+$/.test(portValue) || !Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer between 1 and 65535.');
+}
+
+// Validate TRUST_PROXY. Trusting every address would let clients forge their IP.
+const trustProxy = trustProxyValue.split(',').map((address) => address.trim());
+
+if (trustProxy.some((address) => address.length === 0 || address.endsWith('/0'))) {
+  throw new Error('TRUST_PROXY must be a comma-separated list of proxy addresses or ranges.');
 }
 
 // Validate database connection settings.
@@ -88,11 +96,11 @@ if (!/^\d+(s|m|h|d)$/.test(jwtExpiresIn)) {
 }
 
 // Validate CORS origins.
-if (corsOriginsValue.trim().length === 0) {
-  throw new Error('CORS_ORIGINS must contain at least one allowed origin.');
-}
-
-const corsOrigins = corsOriginsValue.split(',').map((origin) => origin.trim());
+// An empty value disables cross-origin access: a BFF calls NORA from its server, without CORS.
+const corsOrigins =
+  corsOriginsValue.trim().length === 0
+    ? []
+    : corsOriginsValue.split(',').map((origin) => origin.trim());
 
 for (const origin of corsOrigins) {
   let parsedOrigin;
@@ -143,6 +151,7 @@ export const env = Object.freeze({
   nodeEnv,
   host,
   port,
+  trustProxy: Object.freeze(trustProxy),
   database: Object.freeze({
     host: dbHost,
     port: dbPort,
