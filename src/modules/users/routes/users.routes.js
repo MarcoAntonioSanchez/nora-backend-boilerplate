@@ -1,4 +1,5 @@
 import { createUser } from '../controllers/users.controller.js';
+import { ADMIN_ROLE } from '../users.roles.js';
 import { createUserSchema } from '../users.schema.js';
 
 /**
@@ -11,7 +12,10 @@ export default async function usersRoutes(app) {
     '/users',
     {
       schema: createUserSchema,
-      preHandler: [app.authenticate, app.authorize({ accountTypes: ['technical'] })],
+      preHandler: [
+        app.authenticate,
+        app.authorize({ accountTypes: ['technical', 'user'], roles: [ADMIN_ROLE] }),
+      ],
     },
     createUser,
   );

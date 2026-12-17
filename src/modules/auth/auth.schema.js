@@ -1,3 +1,5 @@
+import { USER_ROLES } from '../users/users.roles.js';
+
 /**
  * Authentication request validation schemas.
  */
@@ -50,7 +52,7 @@ export const loginSchema = {
                 displayName: { type: 'string', example: 'Raven' },
                 role: {
                   type: 'string',
-                  enum: ['admin', 'patrouler'],
+                  enum: USER_ROLES,
                   example: 'admin',
                 },
               },

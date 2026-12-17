@@ -51,16 +51,16 @@ const adminAccessToken = app.jwt.sign({
   accountType: 'user',
 });
 
-const patroulerAccessToken = app.jwt.sign({
+const userAccessToken = app.jwt.sign({
   sub: '2',
-  username: 'raven.patrouler',
-  displayName: 'Patrouler',
-  role: 'patrouler',
+  username: 'raven.user',
+  displayName: 'User',
+  role: 'user',
   accountType: 'user',
 });
 
 // Mock repository responses to avoid database dependencies.
-mock.method(usersRepository, 'createUserRecord', async (userData) => {
+const createUserRecord = mock.method(usersRepository, 'createUserRecord', async (userData) => {
   if (userData.email === 'duplicate@example.com') {
     const error = new Error('A user with this email already exists.');
     error.code = 'DUPLICATE_USER_EMAIL';
@@ -70,8 +70,10 @@ mock.method(usersRepository, 'createUserRecord', async (userData) => {
 
   return {
     id: 1,
+    username: userData.username,
     name: userData.name,
     email: userData.email,
+    role: userData.role,
     created_at: new Date('2026-11-05T12:00:00.000Z'),
   };
 });
@@ -81,50 +83,45 @@ after(async () => {
   await app.close();
 });
 
-// Reject requests without authentication.
-test('rejects user creation without an access token', async () => {
-  const response = await app.inject({
+const validUser = {
+  username: 'Test.User',
+  name: 'Test User',
+  email: 'test@example.com',
+  password: 'initial-password',
+};
+
+function requestUserCreation(token, payload) {
+  return app.inject({
     method: 'POST',
     url: '/users',
-    payload: {
-      name: 'Test User',
-      email: 'test@example.com',
-    },
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    payload,
   });
+}
+
+test('rejects user creation without an access token', async () => {
+  const response = await requestUserCreation(null, validUser);
 
   assert.equal(response.statusCode, 401);
 });
 
-// Reject invalid request payloads.
 test('rejects invalid user creation payloads', async () => {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/users',
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-    },
-    payload: {
-      name: 'A',
-      email: 'invalid-email',
-    },
-  });
+  for (const invalid of [
+    { name: 'A' },
+    { email: 'invalid-email' },
+    { username: 'with spaces' },
+    { password: 'short' },
+    { password: undefined },
+    { role: 'unknown' },
+  ]) {
+    const response = await requestUserCreation(accessToken, { ...validUser, ...invalid });
 
-  assert.equal(response.statusCode, 400);
+    assert.equal(response.statusCode, 400, JSON.stringify(invalid));
+  }
 });
 
-// Create a user successfully.
-test('creates a user through the HTTP endpoint', async () => {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/users',
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-    },
-    payload: {
-      name: 'Test User',
-      email: 'test@example.com',
-    },
-  });
+test('creates a user with the default role from an admin account', async () => {
+  const response = await requestUserCreation(adminAccessToken, validUser);
 
   assert.equal(response.statusCode, 201);
 
@@ -132,62 +129,54 @@ test('creates a user through the HTTP endpoint', async () => {
     message: 'User created successfully.',
     data: {
       id: 1,
+      username: 'test.user',
       name: 'Test User',
       email: 'test@example.com',
+      role: 'user',
       created_at: '2026-11-05T12:00:00.000Z',
     },
   });
 });
 
-// Reject user creation when the email already exists.
+test('stores the password only as an Argon2id hash', async () => {
+  await requestUserCreation(adminAccessToken, validUser);
+
+  const [record] = createUserRecord.mock.calls.at(-1).arguments;
+
+  assert.equal(record.password, undefined);
+  assert.match(record.passwordHash, /^\$argon2id\$/);
+  assert.equal(await argon2.verify(record.passwordHash, validUser.password), true);
+});
+
+test('allows only the technical account to create administrators', async () => {
+  const admin = { ...validUser, role: 'admin' };
+
+  const technicalResponse = await requestUserCreation(accessToken, admin);
+
+  assert.equal(technicalResponse.statusCode, 201);
+  assert.equal(technicalResponse.json().data.role, 'admin');
+
+  assert.equal((await requestUserCreation(adminAccessToken, admin)).statusCode, 403);
+});
+
+test('rejects user creation from an account with the default role', async () => {
+  const response = await requestUserCreation(userAccessToken, validUser);
+
+  assert.equal(response.statusCode, 403);
+});
+
 test('rejects user creation with a duplicate email', async () => {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/users',
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-    },
-    payload: {
-      name: 'Another User',
-      email: 'duplicate@example.com',
-    },
+  const response = await requestUserCreation(accessToken, {
+    ...validUser,
+    email: 'duplicate@example.com',
   });
 
   assert.equal(response.statusCode, 409);
-
   assert.equal(response.json().message, 'A user with this email already exists.');
 });
 
-// Reject user creation for admin accounts.
-test('rejects user creation from an admin account', async () => {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/users',
-    headers: {
-      authorization: `Bearer ${adminAccessToken}`,
-    },
-    payload: {
-      name: 'Test User',
-      email: 'admin-test@example.com',
-    },
-  });
+test('rejects the username of the technical account', async () => {
+  const response = await requestUserCreation(accessToken, { ...validUser, username: 'NORA-Test' });
 
-  assert.equal(response.statusCode, 403);
-});
-
-// Reject user creation for patrouler accounts.
-test('rejects user creation from a patrouler account', async () => {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/users',
-    headers: {
-      authorization: `Bearer ${patroulerAccessToken}`,
-    },
-    payload: {
-      name: 'Test User',
-      email: 'patrouler-test@example.com',
-    },
-  });
-
-  assert.equal(response.statusCode, 403);
+  assert.equal(response.statusCode, 409);
 });

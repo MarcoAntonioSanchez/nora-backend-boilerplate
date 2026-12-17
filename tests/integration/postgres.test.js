@@ -53,6 +53,15 @@ async function login(username, password) {
   return app.inject({ method: 'POST', url: '/auth/login', payload: { username, password } });
 }
 
+async function createUser(accessToken, userData) {
+  return app.inject({
+    method: 'POST',
+    url: '/users',
+    headers: { authorization: `Bearer ${accessToken}` },
+    payload: { name: "Ana O'Neil", password: userPassword, ...userData },
+  });
+}
+
 before(async () => {
   if (!adminUrl) return;
 
@@ -77,9 +86,8 @@ before(async () => {
     await applyMigrations(client);
 
     await client.query(
-      `INSERT INTO auth_users (username, display_name, password_hash, role, is_active)
-       VALUES ('raven.admin', 'Raven', $1, 'admin', TRUE),
-              ('raven.inactive', 'Inactive', $1, 'patrouler', FALSE)`,
+      `INSERT INTO users (username, name, email, password_hash, role, is_active)
+       VALUES ('raven.inactive', 'Inactive', 'inactive@example.com', $1, 'user', FALSE)`,
       [passwordHash],
     );
   });
@@ -127,16 +135,68 @@ test('reports a connected database', options, async () => {
   assert.deepEqual(response.json(), { status: 'ok', database: 'connected' });
 });
 
-test('authenticates an individual account stored in PostgreSQL', options, async () => {
-  const response = await login('RAVEN.ADMIN', userPassword);
+test('creates an admin, who creates a user that can sign in', options, async () => {
+  const technical = (await login('nora-test', technicalPassword)).json().data;
 
-  assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.json().data.user, {
-    id: 1,
-    username: 'raven.admin',
-    displayName: 'Raven',
+  const admin = await createUser(technical.accessToken, {
+    username: 'Raven.Admin',
+    email: 'Admin@example.com',
     role: 'admin',
   });
+
+  assert.equal(admin.statusCode, 201);
+
+  const adminLogin = await login('RAVEN.ADMIN', userPassword);
+
+  assert.equal(adminLogin.statusCode, 200);
+
+  const { accessToken, user: adminProfile } = adminLogin.json().data;
+
+  assert.deepEqual(adminProfile, {
+    id: admin.json().data.id,
+    username: 'raven.admin',
+    displayName: "Ana O'Neil",
+    role: 'admin',
+  });
+
+  const user = await createUser(accessToken, { username: 'ana', email: 'Ana@example.com' });
+
+  assert.equal(user.statusCode, 201);
+
+  const { data } = user.json();
+
+  assert.equal(data.role, 'user');
+  assert.equal(data.email, 'Ana@example.com');
+  assert.ok(!Number.isNaN(Date.parse(data.created_at)));
+
+  const userLogin = await login('ana', userPassword);
+
+  assert.equal(userLogin.statusCode, 200);
+
+  const forbidden = await createUser(userLogin.json().data.accessToken, {
+    username: 'other',
+    email: 'other@example.com',
+  });
+
+  assert.equal(forbidden.statusCode, 403);
+
+  const unknownField = await createUser(accessToken, {
+    username: 'extra',
+    email: 'extra@example.com',
+    is_active: false,
+  });
+
+  assert.equal(unknownField.statusCode, 400);
+
+  const sameEmail = await createUser(accessToken, { username: 'ana2', email: 'ana@EXAMPLE.com' });
+
+  assert.equal(sameEmail.statusCode, 409);
+  assert.equal(sameEmail.json().message, 'A user with this email already exists.');
+
+  const sameUsername = await createUser(accessToken, { username: 'ANA', email: 'b@example.com' });
+
+  assert.equal(sameUsername.statusCode, 409);
+  assert.equal(sameUsername.json().message, 'A user with this username already exists.');
 });
 
 test('rejects inactive and unknown accounts', options, async () => {
@@ -144,29 +204,21 @@ test('rejects inactive and unknown accounts', options, async () => {
   assert.equal((await login('raven.unknown', userPassword)).statusCode, 401);
 });
 
-test('creates a user and rejects the same email in different case', options, async () => {
-  const { accessToken } = (await login('nora-test', technicalPassword)).json().data;
+test('hides the row contents when PostgreSQL rejects a record', options, async () => {
+  const { usersRepository } =
+    await import('../../src/modules/users/repositories/users.repository.js');
 
-  const createUser = (email) =>
-    app.inject({
-      method: 'POST',
-      url: '/users',
-      headers: { authorization: `Bearer ${accessToken}` },
-      payload: { name: "Ana O'Neil", email },
-    });
-
-  const created = await createUser('Ana@example.com');
-
-  assert.equal(created.statusCode, 201);
-
-  const { data } = created.json();
-
-  assert.equal(data.id, 1);
-  assert.equal(data.name, "Ana O'Neil");
-  assert.equal(data.email, 'Ana@example.com');
-  assert.ok(!Number.isNaN(Date.parse(data.created_at)));
-
-  assert.equal((await createUser('ana@example.com')).statusCode, 409);
+  await assert.rejects(
+    usersRepository.createUserRecord({
+      username: 'invalid.role',
+      name: 'Invalid',
+      email: 'invalid@example.com',
+      passwordHash: 'secret-hash',
+      role: 'unknown',
+    }),
+    // 23514: check_violation.
+    (error) => error.code === '23514' && error.detail === undefined,
+  );
 });
 
 test('grants the application role only the required permissions', options, async () => {
@@ -174,7 +226,7 @@ test('grants the application role only the required permissions', options, async
 
   for (const statement of [
     'DELETE FROM users',
-    "UPDATE auth_users SET role = 'admin'",
+    "UPDATE users SET role = 'admin'",
     'DROP TABLE users',
     'CREATE TABLE intruder (id INTEGER)',
   ]) {

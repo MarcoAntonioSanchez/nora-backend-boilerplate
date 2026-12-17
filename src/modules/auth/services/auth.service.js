@@ -7,7 +7,7 @@ import { authRepository } from '../repositories/auth.repository.js';
  * Authenticates a technical account or an individual user account.
  *
  * Technical account authentication retains its existing mechanism.
- * Individual accounts are retrieved from the auth_users table.
+ * Individual accounts are retrieved from the users table.
  *
  * @param {{ username: string, password: string }} credentials
  * @param {Pick<import('pg').Pool, 'query'>} [database] Database connection pool. Defaults to the shared pool.

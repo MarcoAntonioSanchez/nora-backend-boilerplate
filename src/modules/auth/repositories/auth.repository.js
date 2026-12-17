@@ -23,11 +23,11 @@ export const authRepository = {
         SELECT
           id,
           username,
-          display_name AS "displayName",
+          name AS "displayName",
           password_hash AS "passwordHash",
           role,
           is_active AS "isActive"
-        FROM auth_users
+        FROM users
         WHERE username = $1;
       `,
       [username],

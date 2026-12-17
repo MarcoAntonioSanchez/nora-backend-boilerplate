@@ -31,11 +31,17 @@ async function authenticationPlugin(app) {
   });
 
   // Restrict access according to account types and roles.
+  // The technical account has no role: it is allowed only when accountTypes includes it.
   app.decorate('authorize', function ({ accountTypes, roles } = {}) {
     return async function (request, reply) {
-      const accountTypeAllowed = !accountTypes || accountTypes.includes(request.user.accountType);
+      const { accountType, role } = request.user;
 
-      const roleAllowed = !roles || roles.includes(request.user.role);
+      const accountTypeAllowed = !accountTypes || accountTypes.includes(accountType);
+
+      const technicalAllowed =
+        accountType === 'technical' && Boolean(accountTypes?.includes('technical'));
+
+      const roleAllowed = !roles || technicalAllowed || roles.includes(role);
 
       if (!accountTypeAllowed || !roleAllowed) {
         return reply.code(403).send({

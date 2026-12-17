@@ -124,7 +124,7 @@ Production requirements:
 
 ## Database Setup
 
-Each project uses its own PostgreSQL database and two roles:
+Each project uses its own PostgreSQL database and two database roles:
 
 - An owner role, which creates the database objects and applies migrations.
 - `nora_app`, the role NORA connects with, limited to the permissions granted by the migrations.
@@ -144,6 +144,14 @@ cat database/migrations/*.sql | docker exec -i nora-postgres psql -U postgres -d
 ```
 
 Set `DB_PASSWORD` to `<app-password>` in `.env`.
+
+### Tables
+
+| Table   | Purpose                                                                                                  |
+| ------- | -------------------------------------------------------------------------------------------------------- |
+| `users` | Project accounts that can sign in: username, name, email, Argon2id password hash, role and active status |
+
+Each project adds its own tables with new numbered migrations, and grants `nora_app` only the permissions they need. Never edit a migration that has already been applied.
 
 ### Integration Tests
 
@@ -180,11 +188,11 @@ Swagger UI and the OpenAPI JSON endpoint are disabled in production.
 
 The API currently exposes the following endpoints:
 
-| Method | Endpoint      | Authentication | Description                                          |
-| ------ | ------------- | -------------- | ---------------------------------------------------- |
-| GET    | `/health`     | Public         | Checks application and database availability         |
-| POST   | `/auth/login` | Public         | Authenticates the technical account and issues a JWT |
-| POST   | `/users`      | Bearer JWT     | Creates a user record                                |
+| Method | Endpoint      | Authentication | Description                                            |
+| ------ | ------------- | -------------- | ------------------------------------------------------ |
+| GET    | `/health`     | Public         | Checks application and database availability           |
+| POST   | `/auth/login` | Public         | Authenticates an account and issues a JWT              |
+| POST   | `/users`      | Bearer JWT     | Creates a project account (admin or technical account) |
 
 ## Architecture
 
@@ -241,7 +249,7 @@ Each completed stage receives its own patch release, preserving the project's im
 | 05    | Security         | v0.0.5  | CORS, rate limiting, secure SQL queries, HTTPS deployment considerations and database permissions                |
 | 06    | Integration      | v0.0.6  | SQL Server integration, user creation endpoint, API testing, least-privilege permissions and database validation |
 | 07    | Release          | v0.0.7  | Automated tests, documentation, Swagger/OpenAPI, Windows Server deployment and Cloudflare Tunnel                 |
-| 08    | PostgreSQL       | v0.0.8  | Migration from SQL Server to PostgreSQL, versioned migrations for all tables and integration tests               |
+| 08    | PostgreSQL       | v0.0.8  | Migration from SQL Server to PostgreSQL, single users table with admin and user roles, and integration tests     |
 
 ### Versioning Strategy
 
@@ -252,11 +260,49 @@ Each completed stage receives its own patch release, preserving the project's im
 
 ## Authentication Strategy
 
-The initial authentication model uses a technical user intended for controlled application integrations and demonstrations.
+NORA validates credentials and issues JWT access tokens. Protected endpoints require a valid token.
 
-NORA will validate credentials and issue JWT access tokens. Protected endpoints will require a valid token.
+There are two account types:
 
-The architecture will remain prepared for future individual user authentication.
+- **Technical account:** configured with `AUTH_USERNAME` and `AUTH_PASSWORD_HASH`. It has no role and creates the first administrator of each project.
+- **Individual accounts:** stored in the `users` table, each with one role.
+
+| Account           | Create `user` accounts | Create `admin` accounts |
+| ----------------- | ---------------------- | ----------------------- |
+| Technical account | Yes                    | Yes                     |
+| `admin`           | Yes                    | No                      |
+| `user`            | No                     | No                      |
+
+`user` is the default role: a general-purpose role that each project customizes.
+
+### Creating Accounts
+
+Sign in with the technical account and use its token to create the first administrator:
+
+```bash
+curl -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"<technical-username>","password":"<technical-password>"}'
+
+curl -X POST http://localhost:3000/users \
+  -H "Authorization: Bearer <access-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"project.admin","name":"Project Admin","email":"admin@example.com","password":"<initial-password>","role":"admin"}'
+```
+
+The administrator then signs in and creates the project users with the same endpoint. When `role` is omitted, the account receives `user`. Passwords must contain between 12 and 128 characters.
+
+### Adding Project Roles
+
+1. Add the role to `USER_ROLES` in `src/modules/users/users.roles.js`.
+2. Create a new migration that updates the database constraint:
+
+   ```sql
+   ALTER TABLE users DROP CONSTRAINT IF EXISTS ck_users_role;
+   ALTER TABLE users ADD CONSTRAINT ck_users_role CHECK (role IN ('admin', 'user', 'editor'));
+   ```
+
+3. Allow the role in each route that requires it: `app.authorize({ roles: ['admin', 'editor'] })`.
 
 Client applications must not expose permanent credentials or secrets in browser-side JavaScript.
 
@@ -323,10 +369,11 @@ Current implementation:
 
 - Modular Monolith architecture using Fastify.
 - PostgreSQL connection pool.
-- Technical account authentication using Argon2id.
+- Technical and individual account authentication using Argon2id.
 - JWT access token generation and verification.
+- Individual user accounts with `admin` and `user` roles.
 - Protected user creation endpoint with PostgreSQL persistence.
-- Duplicate email detection and conflict handling.
+- Duplicate username and email detection and conflict handling.
 - Explicit CORS origin configuration.
 - Global and authentication-specific rate limiting.
 - Production database TLS enforcement.

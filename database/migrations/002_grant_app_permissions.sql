@@ -4,7 +4,4 @@
 
 GRANT USAGE ON SCHEMA public TO nora_app;
 
-GRANT SELECT ON auth_users TO nora_app;
-
--- SELECT is required by INSERT ... RETURNING.
 GRANT SELECT, INSERT ON users TO nora_app;
