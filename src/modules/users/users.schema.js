@@ -8,7 +8,7 @@
 export const createUserSchema = {
   tags: ['Users'],
   summary: 'Create a user.',
-  description: 'Creates a user record in Microsoft SQL Server. Requires a valid JWT.',
+  description: 'Creates a user record in PostgreSQL. Requires a valid JWT.',
 
   security: [{ bearerAuth: [] }],
 

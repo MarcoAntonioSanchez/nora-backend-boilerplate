@@ -9,7 +9,7 @@ const testPasswordHash = await argon2.hash(testPassword);
 
 Object.assign(process.env, {
   NODE_ENV: 'test',
-  DB_SERVER: 'localhost',
+  DB_HOST: 'localhost',
   DB_NAME: 'NORA_Test',
   DB_USER: 'nora_test',
   DB_PASSWORD: 'test-only-password',
@@ -38,16 +38,9 @@ test('authenticates a user with valid credentials', async () => {
 // Invalid username.
 test('rejects an invalid username', async () => {
   const mockDatabase = {
-    request() {
+    async query() {
       return {
-        input() {
-          return this;
-        },
-        async query() {
-          return {
-            recordset: [],
-          };
-        },
+        rows: [],
       };
     },
   };
@@ -108,25 +101,18 @@ test('authenticates an active admin account with valid credentials', async () =>
   const userPasswordHash = await argon2.hash(userPassword);
 
   const mockDatabase = {
-    request() {
+    async query() {
       return {
-        input() {
-          return this;
-        },
-        async query() {
-          return {
-            recordset: [
-              {
-                id: 1,
-                username: 'raven.admin',
-                displayName: 'Raven',
-                passwordHash: userPasswordHash,
-                role: 'admin',
-                isActive: true,
-              },
-            ],
-          };
-        },
+        rows: [
+          {
+            id: 1,
+            username: 'raven.admin',
+            displayName: 'Raven',
+            passwordHash: userPasswordHash,
+            role: 'admin',
+            isActive: true,
+          },
+        ],
       };
     },
   };
@@ -153,25 +139,18 @@ test('rejects an individual user account with an invalid password', async () => 
   const userPasswordHash = await argon2.hash('NORA-admin-test-password');
 
   const mockDatabase = {
-    request() {
+    async query() {
       return {
-        input() {
-          return this;
-        },
-        async query() {
-          return {
-            recordset: [
-              {
-                id: 1,
-                username: 'raven.admin',
-                displayName: 'Raven',
-                passwordHash: userPasswordHash,
-                role: 'admin',
-                isActive: true,
-              },
-            ],
-          };
-        },
+        rows: [
+          {
+            id: 1,
+            username: 'raven.admin',
+            displayName: 'Raven',
+            passwordHash: userPasswordHash,
+            role: 'admin',
+            isActive: true,
+          },
+        ],
       };
     },
   };
@@ -193,25 +172,18 @@ test('rejects an inactive individual user account', async () => {
   const userPasswordHash = await argon2.hash(userPassword);
 
   const mockDatabase = {
-    request() {
+    async query() {
       return {
-        input() {
-          return this;
-        },
-        async query() {
-          return {
-            recordset: [
-              {
-                id: 1,
-                username: 'raven.admin',
-                displayName: 'Raven',
-                passwordHash: userPasswordHash,
-                role: 'admin',
-                isActive: false,
-              },
-            ],
-          };
-        },
+        rows: [
+          {
+            id: 1,
+            username: 'raven.admin',
+            displayName: 'Raven',
+            passwordHash: userPasswordHash,
+            role: 'admin',
+            isActive: false,
+          },
+        ],
       };
     },
   };

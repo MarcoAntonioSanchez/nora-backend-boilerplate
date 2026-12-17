@@ -5,7 +5,7 @@ import Fastify from 'fastify';
 // Configure isolated test environment variables.
 Object.assign(process.env, {
   NODE_ENV: 'test',
-  DB_SERVER: 'localhost',
+  DB_HOST: 'localhost',
   DB_NAME: 'NORA_Test',
   DB_USER: 'nora_test',
   DB_PASSWORD: 'test-only-password',

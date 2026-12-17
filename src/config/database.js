@@ -1,74 +1,76 @@
-import sql from 'mssql';
+import pg from 'pg';
 
 import { env } from './env.js';
 
 /**
- * SQL Server connection pool configuration.
+ * PostgreSQL connection pool configuration.
  *
  * Connection settings are loaded from the validated application environment.
  */
 const databaseConfig = {
-  user: env.database.user,
-  password: env.database.password,
-  server: env.database.server,
+  host: env.database.host,
   port: env.database.port,
   database: env.database.name,
-  options: {
-    encrypt: env.database.options.encrypt,
-    trustServerCertificate: env.database.options.trustServerCertificate,
-  },
-  pool: {
-    max: 10,
-    min: 0,
-    idleTimeoutMillis: 30000,
-  },
+  user: env.database.user,
+  password: env.database.password,
+  ssl: env.database.ssl.enabled
+    ? {
+        rejectUnauthorized: true,
+        ...(env.database.ssl.ca && { ca: env.database.ssl.ca }),
+      }
+    : false,
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 5000,
 };
 
 /**
- * Shared SQL Server connection pool.
+ * Shared PostgreSQL connection pool.
  */
-export const pool = new sql.ConnectionPool(databaseConfig);
+export const pool = new pg.Pool(databaseConfig);
+
+// Without this listener, a lost idle connection would terminate the process.
+// The pool discards the failed client and opens a new one on the next query.
+pool.on('error', (error) => {
+  console.error('Idle PostgreSQL connection failed:', error.message);
+});
 
 /**
- * Establishes the SQL Server connection pool.
+ * Verifies that PostgreSQL accepts connections and queries.
  *
- * @returns {Promise<sql.ConnectionPool>}
+ * @returns {Promise<pg.Pool>}
  */
 export async function connectDatabase() {
-  if (pool.connected) {
-    return pool;
-  }
-
   try {
-    await pool.connect();
+    await pool.query('SELECT 1');
 
     return pool;
   } catch (error) {
-    throw new Error('Failed to connect to SQL Server.', {
+    throw new Error('Failed to connect to PostgreSQL.', {
       cause: error,
     });
   }
 }
 
 /**
- * Closes the SQL Server connection pool.
+ * Closes the PostgreSQL connection pool.
  *
  * @returns {Promise<void>}
  */
 export async function closeDatabase() {
-  if (pool.connected || pool.connecting) {
-    await pool.close();
+  if (!pool.ending) {
+    await pool.end();
   }
 }
 
 /**
- * Checks whether SQL Server is reachable and can execute queries.
+ * Checks whether PostgreSQL is reachable and can execute queries.
  *
  * @returns {Promise<boolean>}
  */
 export async function checkDatabase() {
   try {
-    await pool.request().query('SELECT 1 AS health');
+    await pool.query('SELECT 1');
 
     return true;
   } catch {

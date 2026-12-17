@@ -1,7 +1,13 @@
 import { pool } from '../../../config/database.js';
 
+// PostgreSQL error code for unique constraint violations.
+const UNIQUE_VIOLATION = '23505';
+
+// Unique index created by database/migrations/002_create_users.sql.
+const UNIQUE_EMAIL_INDEX = 'uq_users_email_lower';
+
 /**
- * Creates a user record in SQL Server.
+ * Creates a user record in PostgreSQL.
  *
  * Uses parameterized SQL queries to prevent SQL injection.
  *
@@ -11,23 +17,18 @@ import { pool } from '../../../config/database.js';
 export const usersRepository = {
   async createUserRecord(userData) {
     try {
-      const result = await pool
-        .request()
-        .input('name', userData.name)
-        .input('email', userData.email).query(`
-        INSERT INTO dbo.users (name, email)
-        OUTPUT
-          INSERTED.id,
-          INSERTED.name,
-          INSERTED.email,
-          INSERTED.created_at
-        VALUES (@name, @email);
-      `);
+      const result = await pool.query(
+        `
+          INSERT INTO users (name, email)
+          VALUES ($1, $2)
+          RETURNING id, name, email, created_at;
+        `,
+        [userData.name, userData.email],
+      );
 
-      return result.recordset[0];
+      return result.rows[0];
     } catch (error) {
-      // SQL Server duplicate key errors.
-      if (error.number === 2601 || error.number === 2627) {
+      if (error.code === UNIQUE_VIOLATION && error.constraint === UNIQUE_EMAIL_INDEX) {
         const duplicateError = new Error('A user with this email already exists.');
         duplicateError.code = 'DUPLICATE_USER_EMAIL';
 

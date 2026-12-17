@@ -1,16 +1,16 @@
 import argon2 from 'argon2';
 
 import { env } from '../../../config/env.js';
-import { pool } from '../../../config/database.js';
+import { authRepository } from '../repositories/auth.repository.js';
 
 /**
  * Authenticates a technical account or an individual user account.
  *
  * Technical account authentication retains its existing mechanism.
- * Individual accounts are retrieved from dbo.auth_users.
+ * Individual accounts are retrieved from the auth_users table.
  *
  * @param {{ username: string, password: string }} credentials
- * @param {import('mssql').ConnectionPool} [database=pool] Database connection pool.
+ * @param {Pick<import('pg').Pool, 'query'>} [database] Database connection pool. Defaults to the shared pool.
  * @returns {Promise<{
  *   id?: number,
  *   username: string,
@@ -19,7 +19,7 @@ import { pool } from '../../../config/database.js';
  *   accountType: string
  * } | null>}
  */
-export async function authenticateUser(credentials, database = pool) {
+export async function authenticateUser(credentials, database) {
   // Preserve the existing technical account authentication.
   const usernameMatches = credentials.username === env.auth.username;
 
@@ -36,22 +36,10 @@ export async function authenticateUser(credentials, database = pool) {
     };
   }
 
-  // Normalize individual usernames before querying SQL Server.
+  // Normalize individual usernames before querying the database.
   const username = credentials.username.toLowerCase();
 
-  const result = await database.request().input('username', username).query(`
-      SELECT
-        id,
-        username,
-        display_name AS displayName,
-        password_hash AS passwordHash,
-        role,
-        is_active AS isActive
-      FROM dbo.auth_users
-      WHERE username = @username;
-    `);
-
-  const user = result.recordset[0];
+  const user = await authRepository.findUserByUsername(username, database);
 
   if (!user || !user.isActive) {
     return null;

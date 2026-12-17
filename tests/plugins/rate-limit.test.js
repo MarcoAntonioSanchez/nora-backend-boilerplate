@@ -5,7 +5,7 @@ import Fastify from 'fastify';
 // Configure isolated test environment variables.
 Object.assign(process.env, {
   NODE_ENV: 'test',
-  DB_SERVER: 'localhost',
+  DB_HOST: 'localhost',
   DB_NAME: 'NORA_Test',
   DB_USER: 'nora_test',
   DB_PASSWORD: 'test-only-password',
@@ -36,6 +36,13 @@ await globalApp.ready();
 // Build an isolated application for login rate limiting.
 const loginApp = Fastify({
   logger: false,
+});
+
+// Provide an empty mock database to avoid opening real connections.
+loginApp.decorate('authDatabase', {
+  async query() {
+    return { rows: [] };
+  },
 });
 
 await loginApp.register(rateLimitPlugin);
